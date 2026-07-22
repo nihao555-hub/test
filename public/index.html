@@ -58,6 +58,7 @@
   <nav>
     <button data-tab="channels" class="active" onclick="switchTab('channels')">通道管理</button>
     <button data-tab="conversations" onclick="switchTab('conversations')">会话管理</button>
+    <button data-tab="onboard" onclick="switchTab('onboard')">接入新账号</button>
     <button data-tab="authorize" onclick="switchTab('authorize')">授权绑定</button>
     <button data-tab="send" onclick="switchTab('send')">消息发送</button>
     <button data-tab="inbox" onclick="switchTab('inbox')">收件箱 / 回执</button>
@@ -95,6 +96,21 @@
             <pre class="log" id="convLog" style="max-height:80px"></pre>
           </div>
         </div>
+      </div>
+    </section>
+
+    <!-- 接入新账号 -->
+    <section id="tab-onboard" class="tab">
+      <div class="card">
+        <h2>接入新账号（零 Meta 开发者审核）</h2>
+        <p class="hint">绑定用阿里云控制台完成（用的是阿里的 Meta 应用，不需任何 Meta 开发者审核），绑定完成后该账号的所有消息收发都在本平台进行。全程约 2 分钟。</p>
+        <div class="row"><b>第 1 步</b>：打开 <a href="https://chatapp.console.aliyun.com/" target="_blank">阿里云 ChatApp 控制台 → 通道管理</a>，点「创建通道」，选择渠道类型（WhatsApp / Messenger / Instagram / LINE）</div>
+        <div class="row"><b>第 2 步</b>：在通道详情页点「绑定」，弹出的 Facebook 登录窗口里登录<b>要接入的那个账号</b>并同意授权（LINE 则填入 Channel access token）</div>
+        <div class="row"><b>第 3 步</b>：回到本页点下方按钮，自动检测新绑定的通道</div>
+        <div class="row">
+          <button class="btn green" onclick="detectNewChannels()">我已完成绑定，检测新通道</button>
+        </div>
+        <pre class="log" id="onboardLog"></pre>
       </div>
     </section>
 
@@ -324,6 +340,24 @@
         : '<tr><td colspan="5" class="empty">暂无回执</td></tr>';
     }
 
+    let knownInstances = new Set();
+
+    async function detectNewChannels() {
+      const resp = await fetch("/channels");
+      const data = await resp.json();
+      const list = data.data ?? [];
+      const added = list.filter((i) => !knownInstances.has(i.instanceId));
+      if (knownInstances.size === 0) {
+        log("onboardLog", `当前共 ${list.length} 个通道：` + list.map((i) => `${i.channelType}(${i.instanceId})`).join("、"));
+      } else if (added.length) {
+        log("onboardLog", `检测到 ${added.length} 个新通道：` + added.map((i) => `${i.channelType}(${i.instanceId})`).join("、") + "，已可在会话管理/消息发送中使用");
+      } else {
+        log("onboardLog", "未检测到新通道，请确认控制台里绑定已完成（状态为可用）后重试");
+      }
+      knownInstances = new Set(list.map((i) => i.instanceId));
+      loadChannels();
+    }
+
     let currentConv = null;
 
     async function loadConversations() {
@@ -380,6 +414,7 @@
     loadChannels();
     loadEvents();
     loadConversations();
+    fetch("/channels").then((r) => r.json()).then((d) => { knownInstances = new Set((d.data ?? []).map((i) => i.instanceId)); });
     setInterval(() => { loadEvents(); loadConversations(); if (currentConv) loadThread(); }, 5000);
   </script>
   <script async defer src="https://connect.facebook.net/zh_CN/sdk.js"></script>
