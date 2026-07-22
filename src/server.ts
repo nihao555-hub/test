@@ -5,11 +5,23 @@ import { config } from "./config";
 import { sendTemplateMessage, sendTextMessage } from "./chatapp";
 import { createWebhookRouter } from "./webhook";
 import { createAuthorizeRouter } from "./authorize";
+import { recordInbound, recordStatus, getEvents } from "./eventStore";
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
 
 app.get("/healthz", (_req, res) => res.json({ ok: true }));
+
+// 控制台前端页面（通道管理 / 授权绑定 / 消息发送 / 收件箱）
+app.get("/", (_req, res) => {
+  const html = fs
+    .readFileSync(path.join(__dirname, "..", "public", "index.html"), "utf8")
+    .replace("%FACEBOOK_APP_ID%", config.facebookAppId);
+  res.type("html").send(html);
+});
+
+// Webhook 收到的上行消息与状态回执（供前端收件箱轮询）
+app.get("/events", (_req, res) => res.json(getEvents()));
 
 // 授权绑定页面（Facebook OAuth 登录 → 选择页面 → 绑定通道）
 app.get("/authorize", (_req, res) => {
@@ -48,11 +60,11 @@ app.use(
   createWebhookRouter({
     onInbound: (message) => {
       console.log("[inbound]", JSON.stringify(message));
-      // TODO: 在此处理用户发来的消息（写库、触发客服流程等）
+      recordInbound(message);
     },
     onStatus: (report) => {
       console.log("[status]", JSON.stringify(report));
-      // TODO: 在此更新消息发送状态（sent / delivered / read / failed）
+      recordStatus(report);
     },
   })
 );

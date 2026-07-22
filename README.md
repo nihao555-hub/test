@@ -25,6 +25,8 @@ npm run dev
 | POST | `/webhook/inbound` | 接收上行消息（配置到控制台「消息上行回调地址」） |
 | POST | `/webhook/status` | 接收状态回执（配置到控制台「状态报告回调地址」） |
 | GET | `/healthz` | 健康检查 |
+| GET | `/` | 控制台前端页面（通道管理 / 授权绑定 / 消息发送 / 收件箱） |
+| GET | `/events` | Webhook 收到的上行消息与状态回执（供前端收件箱轮询） |
 | GET | `/authorize` | Meta 系授权绑定页面（Facebook OAuth 登录 → 选页面 → 绑定通道） |
 | GET | `/channels` | 列出账号下通道实例 |
 | POST | `/authorize/messenger/pages` | 用 FB accessToken 拉取可绑定公共主页 `{ instanceId, accessToken }` |
