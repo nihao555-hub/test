@@ -6,6 +6,7 @@ import { sendTemplateMessage, sendTextMessage } from "./chatapp";
 import { createWebhookRouter } from "./webhook";
 import { createAuthorizeRouter } from "./authorize";
 import { recordInbound, recordStatus, getEvents } from "./eventStore";
+import { addInbound, addOutbound, listConversations, getThread } from "./conversations";
 
 const app = express();
 app.use(express.json({ limit: "1mb" }));
@@ -22,6 +23,38 @@ app.get("/", (_req, res) => {
 
 // Webhook 收到的上行消息与状态回执（供前端收件箱轮询）
 app.get("/events", (_req, res) => res.json(getEvents()));
+
+// 会话列表（按 渠道+联系人 聚合）
+app.get("/conversations", (_req, res) => res.json({ data: listConversations() }));
+
+// 单个会话的消息记录
+app.get("/conversations/thread", (req, res) => {
+  const { channelType, contact } = req.query;
+  if (typeof channelType !== "string" || typeof contact !== "string") {
+    return res.status(400).json({ error: "channelType and contact are required" });
+  }
+  res.json({ data: getThread(channelType, contact) });
+});
+
+// 在会话内回复（24 小时窗口内的自由格式消息）
+app.post("/conversations/reply", async (req, res) => {
+  const { channelType, contact, account, text } = req.body ?? {};
+  if (!channelType || !contact || !text) {
+    return res.status(400).json({ error: "channelType, contact and text are required" });
+  }
+  try {
+    const result = await sendTextMessage({
+      channelType,
+      to: contact,
+      from: account,
+      text,
+    });
+    addOutbound({ channelType, contact, account: account ?? "", text, messageId: result.messageId });
+    res.json(result);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : String(err) });
+  }
+});
 
 // 授权绑定页面（Facebook OAuth 登录 → 选择页面 → 绑定通道）
 app.get("/authorize", (_req, res) => {
@@ -61,6 +94,7 @@ app.use(
     onInbound: (message) => {
       console.log("[inbound]", JSON.stringify(message));
       recordInbound(message);
+      addInbound(message);
     },
     onStatus: (report) => {
       console.log("[status]", JSON.stringify(report));

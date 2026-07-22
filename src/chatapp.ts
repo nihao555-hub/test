@@ -17,6 +17,32 @@ export function getClient(): Cams20200606 {
   return client;
 }
 
+interface InstanceInfo {
+  custSpaceId: string;
+  instanceId: string;
+}
+
+let instanceCache: Map<string, InstanceInfo> | undefined;
+
+/** 按渠道类型解析通道实例的 CustSpaceId（ListInstance 结果缓存 60 秒） */
+export async function resolveCustSpaceId(channelType: string): Promise<string> {
+  if (config.custSpaceId) return config.custSpaceId;
+  if (!instanceCache) {
+    const resp = await getClient().listInstance(new $Cams.ListInstanceRequest({}));
+    instanceCache = new Map();
+    for (const inst of resp.body?.data ?? []) {
+      if (inst.channelType && inst.custSpaceId) {
+        instanceCache.set(inst.channelType.toLowerCase(), {
+          custSpaceId: inst.custSpaceId,
+          instanceId: inst.instanceId ?? "",
+        });
+      }
+    }
+    setTimeout(() => (instanceCache = undefined), 60_000).unref();
+  }
+  return instanceCache.get(channelType.toLowerCase())?.custSpaceId ?? "";
+}
+
 export interface SendResult {
   requestId?: string;
   messageId?: string;
@@ -45,9 +71,10 @@ export interface TemplateMessageInput {
 export async function sendTemplateMessage(
   input: TemplateMessageInput
 ): Promise<SendResult> {
+  const channelType = input.channelType ?? config.channelType;
   const request = new $Cams.SendChatappMessageRequest({
-    channelType: input.channelType ?? config.channelType,
-    custSpaceId: config.custSpaceId,
+    channelType,
+    custSpaceId: await resolveCustSpaceId(channelType),
     type: "template",
     templateCode: input.templateCode,
     language: input.language,
@@ -78,9 +105,10 @@ export interface TextMessageInput {
 export async function sendTextMessage(
   input: TextMessageInput
 ): Promise<SendResult> {
+  const channelType = input.channelType ?? config.channelType;
   const request = new $Cams.SendChatappMessageRequest({
-    channelType: input.channelType ?? config.channelType,
-    custSpaceId: config.custSpaceId,
+    channelType,
+    custSpaceId: await resolveCustSpaceId(channelType),
     type: "message",
     messageType: "text",
     content: JSON.stringify({ text: input.text }),
