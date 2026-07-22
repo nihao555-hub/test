@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>渠道授权绑定</title>
+  <style>
+    body { font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; max-width: 720px; margin: 40px auto; padding: 0 16px; color: #222; }
+    h1 { font-size: 22px; }
+    .card { border: 1px solid #e0e0e0; border-radius: 8px; padding: 16px; margin: 12px 0; }
+    button { background: #1877f2; color: #fff; border: none; border-radius: 6px; padding: 8px 16px; cursor: pointer; font-size: 14px; }
+    button.secondary { background: #444; }
+    button:disabled { background: #aaa; cursor: not-allowed; }
+    select, input { padding: 6px 8px; border: 1px solid #ccc; border-radius: 6px; font-size: 14px; }
+    .row { margin: 8px 0; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    pre { background: #f6f6f6; padding: 10px; border-radius: 6px; overflow: auto; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <h1>Meta 系渠道授权绑定（Messenger / Instagram）</h1>
+  <p>流程：① 选择通道实例 → ② Facebook 登录授权 → ③ 选择公共主页 / IG 专业账户 → ④ 绑定。</p>
+
+  <div class="card">
+    <div class="row">
+      <label>通道实例：</label>
+      <select id="instance"></select>
+      <button class="secondary" onclick="loadChannels()">刷新通道列表</button>
+    </div>
+    <div class="row">
+      <label>渠道类型：</label>
+      <select id="channel">
+        <option value="messenger">Messenger</option>
+        <option value="instagram">Instagram</option>
+      </select>
+    </div>
+    <div class="row">
+      <button id="loginBtn" onclick="fbLogin()">使用 Facebook 登录授权</button>
+    </div>
+    <div class="row">
+      <label>可绑定页面：</label>
+      <select id="pages"></select>
+      <button onclick="bindPage()">绑定选中页面</button>
+    </div>
+  </div>
+
+  <pre id="log"></pre>
+
+  <script>
+    const FB_APP_ID = "%FACEBOOK_APP_ID%"; // 由服务端注入，来自 .env 的 FACEBOOK_APP_ID
+    let accessToken = "";
+
+    function log(msg) {
+      document.getElementById("log").textContent += (typeof msg === "string" ? msg : JSON.stringify(msg, null, 2)) + "\n";
+    }
+
+    window.fbAsyncInit = function () {
+      FB.init({ appId: FB_APP_ID, cookie: true, xfbml: false, version: "v21.0" });
+    };
+
+    async function loadChannels() {
+      const resp = await fetch("/channels");
+      const data = await resp.json();
+      const select = document.getElementById("instance");
+      select.innerHTML = "";
+      for (const inst of data.data ?? []) {
+        const opt = document.createElement("option");
+        opt.value = inst.instanceId;
+        opt.textContent = `${inst.channelType} - ${inst.instanceName} (${inst.instanceId})`;
+        select.appendChild(opt);
+      }
+      log(`已加载 ${(data.data ?? []).length} 个通道实例`);
+    }
+
+    function fbLogin() {
+      FB.login(
+        function (response) {
+          if (response.authResponse) {
+            accessToken = response.authResponse.accessToken;
+            log("Facebook 授权成功，正在拉取可绑定页面…");
+            loadPages();
+          } else {
+            log("用户取消了授权");
+          }
+        },
+        { scope: "pages_show_list,pages_messaging,instagram_basic,instagram_manage_messages,business_management" }
+      );
+    }
+
+    async function loadPages() {
+      const instanceId = document.getElementById("instance").value;
+      const channel = document.getElementById("channel").value;
+      const resp = await fetch(`/authorize/${channel}/pages`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instanceId, accessToken }),
+      });
+      const data = await resp.json();
+      log(data);
+      const select = document.getElementById("pages");
+      select.innerHTML = "";
+      for (const page of data.data ?? []) {
+        const opt = document.createElement("option");
+        opt.value = page.pageId ?? page.id;
+        opt.textContent = `${page.pageName ?? page.name ?? ""} (${opt.value})`;
+        select.appendChild(opt);
+      }
+    }
+
+    async function bindPage() {
+      const instanceId = document.getElementById("instance").value;
+      const channel = document.getElementById("channel").value;
+      const pageId = document.getElementById("pages").value;
+      const resp = await fetch(`/authorize/${channel}/bind`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instanceId, pageId }),
+      });
+      log(await resp.json());
+    }
+
+    loadChannels();
+  </script>
+  <script async defer src="https://connect.facebook.net/zh_CN/sdk.js"></script>
+</body>
+</html>

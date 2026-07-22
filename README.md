@@ -25,6 +25,12 @@ npm run dev
 | POST | `/webhook/inbound` | 接收上行消息（配置到控制台「消息上行回调地址」） |
 | POST | `/webhook/status` | 接收状态回执（配置到控制台「状态报告回调地址」） |
 | GET | `/healthz` | 健康检查 |
+| GET | `/authorize` | Meta 系授权绑定页面（Facebook OAuth 登录 → 选页面 → 绑定通道） |
+| GET | `/channels` | 列出账号下通道实例 |
+| POST | `/authorize/messenger/pages` | 用 FB accessToken 拉取可绑定公共主页 `{ instanceId, accessToken }` |
+| POST | `/authorize/messenger/bind` | 绑定公共主页到 Messenger 通道 `{ instanceId, pageId }` |
+| POST | `/authorize/instagram/pages` | 用 FB accessToken 拉取可绑定 IG 专业账户 `{ instanceId, accessToken }` |
+| POST | `/authorize/instagram/bind` | 绑定 IG 专业账户到 Instagram 通道 `{ instanceId, pageId }` |
 
 ## 控制台前置条件
 

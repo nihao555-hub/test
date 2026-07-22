@@ -18,4 +18,5 @@ export const config = {
   channelType: process.env.CHATAPP_CHANNEL_TYPE ?? "whatsapp",
   from: process.env.CHATAPP_FROM ?? "",
   port: Number(process.env.PORT ?? 3000),
+  facebookAppId: process.env.FACEBOOK_APP_ID ?? "",
 };
