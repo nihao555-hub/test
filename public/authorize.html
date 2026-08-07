@@ -27,8 +27,13 @@
       </section>
 
       <section class="panel">
-        <h2>嵌入式窗口授权</h2>
-        <p class="muted">使用与 JoinMC 相同的 Facebook App / Embedded Signup Config，点击后调用 <span class="mono">FB.login</span> 弹出 Meta 嵌入式注册窗。</p>
+        <h2>嵌入式窗口授权（非 Open API）</h2>
+        <p class="muted">官方 Open API 文档<strong>没有</strong>自助授权接口，只有 WABA/号码/模板/发消息。嵌入式授权属于 JoinMC 后台能力；这里用其公开 FB App/Config 尝试唤醒窗口。</p>
+        <ul class="muted" style="margin:10px 0 14px 18px;line-height:1.6">
+          <li><b>方式 A</b>：JoinMC 后台「社交账号 → 新增授权 → WhatsApp」嵌入式注册（推荐、完整）</li>
+          <li><b>方式 B</b>：本页唤醒 Meta 嵌入式窗（需域名在 Meta 白名单；拿到 code 后仍需 JoinMC 登录态完成绑定）</li>
+          <li><b>方式 C</b>：Open API 号码注册/验证（<span class="mono">phoneNumbers/register</span> 等，仅管理已有 WABA 下号码，不是新账户授权）</li>
+        </ul>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0">
           <label style="margin:0;min-width:220px">授权模式
             <select id="signupMode">
@@ -228,40 +233,43 @@
         logEmbedded('即将 FB.login', { mode, options, origin: location.origin });
         JM.toast('正在唤醒 Meta 嵌入式窗口…');
 
-        window.FB.login(async (response) => {
+        window.FB.login(function (response) {
           logEmbedded('FB.login 回调', response);
-          if (!response?.authResponse?.code) {
+          if (!response || !response.authResponse || !response.authResponse.code) {
             JM.toast('未拿到授权 code（可能域名未加入 Meta 白名单，或用户取消）', true);
             btn.disabled = false;
             return;
           }
-          try {
-            const embedded = await waitEmbeddedData();
-            const payload = {
-              mode,
-              waba_id: embedded.waba_id,
-              phone_number_id: embedded.phone_number_id,
-              code: response.authResponse.code,
-              event: embedded.event,
-              raw: { fb: response, embedded: embedded.raw },
-            };
-            logEmbedded('授权成功，准备保存', payload);
-            const saved = await JM.api('/api/embedded/result', {
-              method: 'POST',
-              body: JSON.stringify(payload),
+          waitEmbeddedData()
+            .then(function (embedded) {
+              var payload = {
+                mode: mode,
+                waba_id: embedded.waba_id,
+                phone_number_id: embedded.phone_number_id,
+                code: response.authResponse.code,
+                event: embedded.event,
+                raw: { fb: response, embedded: embedded.raw },
+              };
+              logEmbedded('授权成功，准备保存', payload);
+              return JM.api('/api/embedded/result', {
+                method: 'POST',
+                body: JSON.stringify(payload),
+              }).then(function (saved) {
+                JM.toast('嵌入式授权数据已接收');
+                logEmbedded('服务端已记录', saved);
+                document.getElementById('wabaInput').value = payload.waba_id || '';
+                document.getElementById('phoneIdInput').value = payload.phone_number_id || '';
+                document.getElementById('pinPhoneId').value = payload.phone_number_id || '';
+                return loadAccounts().catch(function () {});
+              });
+            })
+            .catch(function (ex) {
+              JM.toast(ex.message, true);
+              logEmbedded('后续处理失败', { error: ex.message });
+            })
+            .then(function () {
+              btn.disabled = false;
             });
-            JM.toast('嵌入式授权数据已接收');
-            logEmbedded('服务端已记录', saved);
-            document.getElementById('wabaInput').value = payload.waba_id || '';
-            document.getElementById('phoneIdInput').value = payload.phone_number_id || '';
-            document.getElementById('pinPhoneId').value = payload.phone_number_id || '';
-            await loadAccounts().catch(() => {});
-          } catch (ex) {
-            JM.toast(ex.message, true);
-            logEmbedded('后续处理失败', { error: ex.message });
-          } finally {
-            btn.disabled = false;
-          }
         }, options);
       } catch (ex) {
         JM.toast(ex.message, true);
