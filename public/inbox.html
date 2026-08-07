@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>信息跟进 · JoinMC</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">JoinMC <span>信息跟进</span></div>
+      <nav class="nav">
+        <a href="/authorize.html">账户授权</a>
+        <a href="/inbox.html">信息跟进</a>
+        <button class="ghost-btn" id="logoutBtn" type="button">退出</button>
+      </nav>
+    </header>
+
+    <main class="page">
+      <section class="hero-block">
+        <h1>信息跟进台</h1>
+        <p>接收 JoinMC Webhook 上行消息，并通过 Open API 回复客户。当前号码需已完成授权与验证。</p>
+      </section>
+
+      <div class="grid-3" style="margin-bottom:16px">
+        <div class="panel"><div class="muted">会话</div><div id="statConv" style="font-size:1.6rem;font-family:var(--font-display)">0</div></div>
+        <div class="panel"><div class="muted">消息</div><div id="statMsg" style="font-size:1.6rem;font-family:var(--font-display)">0</div></div>
+        <div class="panel"><div class="muted">Webhook 事件</div><div id="statHook" style="font-size:1.6rem;font-family:var(--font-display)">0</div></div>
+      </div>
+
+      <div class="inbox-layout">
+        <section class="panel">
+          <h2>会话</h2>
+          <div id="convList" class="conv-list muted">暂无会话</div>
+        </section>
+
+        <section class="panel">
+          <h2 id="chatTitle">选择会话或发起新消息</h2>
+          <div id="messages" class="messages"></div>
+          <form id="sendForm" class="composer" style="display:grid;grid-template-columns:1fr;gap:10px">
+            <div class="grid-2">
+              <label style="margin:0">发送方 Phone Number ID
+                <input name="phone_number_id" id="fromPhone" required placeholder="10196…" />
+              </label>
+              <label style="margin:0">接收方号码
+                <input name="to" id="toPhone" required placeholder="+86138…" />
+              </label>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr auto;gap:10px">
+              <input name="body" id="msgBody" required placeholder="输入要发送的文本…" />
+              <button class="primary-btn" type="submit">发送</button>
+            </div>
+          </form>
+        </section>
+      </div>
+
+      <section class="panel" style="margin-top:16px">
+        <h2>最近 Webhook 原始事件</h2>
+        <pre id="hookRaw" class="mono muted" style="white-space:pre-wrap;max-height:240px;overflow:auto;margin:0">暂无</pre>
+      </section>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+  <script>
+    let activeKey = '';
+    let defaultPhoneId = '';
+
+    function renderMessages(list) {
+      const root = document.getElementById('messages');
+      root.innerHTML = list.map(m => {
+        const cls = m.direction === 'outbound' ? 'out' : 'in';
+        const meta = `${m.direction} · ${new Date(m.createdAt).toLocaleString()}`;
+        return `<div class="bubble ${cls}"><div class="muted" style="font-size:.75rem;margin-bottom:4px">${meta}</div>${escapeHtml(m.body || m.type || '')}</div>`;
+      }).join('') || '<div class="muted">暂无消息</div>';
+      root.scrollTop = root.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    async function loadConversations() {
+      const data = await JM.api('/api/conversations');
+      document.getElementById('statConv').textContent = data.stats?.conversations ?? 0;
+      document.getElementById('statMsg').textContent = data.stats?.messages ?? 0;
+      document.getElementById('statHook').textContent = data.stats?.webhookEvents ?? 0;
+      const root = document.getElementById('convList');
+      const list = data.conversations || [];
+      if (!list.length) {
+        root.innerHTML = '<div class="muted">暂无会话。可直接在右侧发送，或等待 Webhook 上行消息。</div>';
+        return;
+      }
+      root.innerHTML = list.map(c => `
+        <button class="conv-item ${c.key === activeKey ? 'active' : ''}" type="button" data-key="${c.key}" data-peer="${c.peer || ''}" data-phone="${c.phoneNumberId || ''}">
+          <strong>${c.peer || c.key}</strong>
+          <div class="muted" style="font-size:.82rem;margin-top:4px">${escapeHtml(c.lastMessage || '')}</div>
+        </button>
+      `).join('');
+      root.querySelectorAll('.conv-item').forEach(btn => {
+        btn.onclick = async () => {
+          activeKey = btn.dataset.key;
+          document.getElementById('chatTitle').textContent = btn.dataset.peer || activeKey;
+          document.getElementById('toPhone').value = btn.dataset.peer.startsWith('+') ? btn.dataset.peer : `+${btn.dataset.peer}`;
+          if (btn.dataset.phone) document.getElementById('fromPhone').value = btn.dataset.phone;
+          await loadMessages();
+          await loadConversations();
+        };
+      });
+    }
+
+    async function loadMessages() {
+      const data = await JM.api('/api/messages' + (activeKey ? `?conversation=${encodeURIComponent(activeKey)}` : ''));
+      renderMessages(data.messages || []);
+    }
+
+    async function loadHooks() {
+      const data = await JM.api('/api/webhook-events');
+      const events = data.events || [];
+      document.getElementById('hookRaw').textContent = events.length
+        ? JSON.stringify(events.slice(0, 5), null, 2)
+        : '暂无';
+    }
+
+    async function preloadPhones() {
+      try {
+        const data = await JM.api('/api/accounts');
+        const first = data.accounts?.[0]?.phones?.[0];
+        if (first?.id) {
+          defaultPhoneId = first.id;
+          if (!document.getElementById('fromPhone').value) {
+            document.getElementById('fromPhone').value = first.id;
+          }
+        }
+      } catch {}
+    }
+
+    (async () => {
+      JM.setActiveNav();
+      const me = await JM.ensureLogin();
+      if (!me) return;
+      document.getElementById('logoutBtn').onclick = () => JM.logout();
+      await preloadPhones();
+      await loadConversations();
+      await loadMessages();
+      await loadHooks();
+
+      document.getElementById('sendForm').onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        try {
+          await JM.api('/api/messages/send', {
+            method: 'POST',
+            body: JSON.stringify({
+              to: fd.get('to'),
+              phone_number_id: fd.get('phone_number_id'),
+              body: fd.get('body'),
+            }),
+          });
+          document.getElementById('msgBody').value = '';
+          activeKey = String(fd.get('to')).replace(/^\+/, '');
+          JM.toast('已发送');
+          await loadConversations();
+          await loadMessages();
+        } catch (ex) {
+          JM.toast(ex.message, true);
+        }
+      };
+
+      setInterval(() => {
+        loadConversations().catch(() => {});
+        loadMessages().catch(() => {});
+        loadHooks().catch(() => {});
+      }, 4000);
+    })();
+  </script>
+</body>
+</html>
