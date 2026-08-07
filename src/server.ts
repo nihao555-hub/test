@@ -103,6 +103,37 @@ app.get("/api/me", (req, res) => {
     publicBaseUrl: config.publicBaseUrl,
     webhookPath: "/webhook",
     verifyToken: config.webhookVerifyToken,
+    embedded: {
+      facebookAppId: config.facebookAppId,
+      configIdApi: config.waEmbeddedConfigIdApi,
+      configIdApp: config.waEmbeddedConfigIdApp,
+      joinmcAuthorizeUrl: "https://joinmc.cn/platform",
+    },
+  });
+});
+
+app.post("/api/embedded/result", requireAuth, (req, res) => {
+  const payload = {
+    mode: String(req.body?.mode || "api"),
+    waba_id: String(req.body?.waba_id || ""),
+    phone_number_id: String(req.body?.phone_number_id || ""),
+    code: String(req.body?.code || ""),
+    event: String(req.body?.event || ""),
+    raw: req.body?.raw ?? null,
+    at: new Date().toISOString(),
+  };
+  addMessage({
+    direction: "system",
+    conversationKey: "system",
+    type: "embedded_signup",
+    body: `嵌入式授权结果: waba=${payload.waba_id || "-"} phone=${payload.phone_number_id || "-"} event=${payload.event || "-"}`,
+    raw: payload,
+  });
+  res.json({
+    ok: true,
+    saved: payload,
+    note:
+      "Open API 无 authorize 接口；完整绑定需在 JoinMC 后台（已登录会话）完成。若本域名未加入 Meta 应用白名单，嵌入式窗口可能无法弹出。",
   });
 });
 

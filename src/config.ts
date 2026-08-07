@@ -19,4 +19,7 @@ export const config = {
   sessionSecret: required("SESSION_SECRET", "dev-secret"),
   webhookVerifyToken: required("WEBHOOK_VERIFY_TOKEN", "joinmc_verify_token"),
   publicBaseUrl: process.env.PUBLIC_BASE_URL || "",
+  facebookAppId: process.env.FACEBOOK_APP_ID || "708496041332449",
+  waEmbeddedConfigIdApi: process.env.WA_EMBEDDED_CONFIG_ID_API || "2526893211075088",
+  waEmbeddedConfigIdApp: process.env.WA_EMBEDDED_CONFIG_ID_APP || "1105978571957011",
 };

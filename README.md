@@ -4,6 +4,9 @@
 
 ## 功能
 
+- 授权页支持唤醒 Meta Embedded Signup（`FB.login` + JoinMC 的 AppId/ConfigId）
+
+
 - `/login.html` 登录中心
 - `/authorize.html` 查看 WABA/号码、注册与验证号码，展示 Webhook 回调地址
 - `/inbox.html` 信息跟进台：发送文本消息、展示 Webhook 上行消息

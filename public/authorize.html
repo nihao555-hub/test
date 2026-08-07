@@ -23,14 +23,33 @@
     <main class="page">
       <section class="hero-block">
         <h1>账户自助授权</h1>
-        <p>查看已接入的 WABA / 号码，完成号码注册与验证。Webhook 回调地址部署后请回填到 JoinMC「社交账号 → API 设置」。</p>
+        <p>可唤醒 Meta 嵌入式窗口完成 WhatsApp 授权；也可查看已接入 WABA/号码并做验证。Webhook 请回填到 JoinMC API 设置。</p>
       </section>
 
-      <section class="panel" id="callbackPanel">
+      <section class="panel">
+        <h2>嵌入式窗口授权</h2>
+        <p class="muted">使用与 JoinMC 相同的 Facebook App / Embedded Signup Config，点击后调用 <span class="mono">FB.login</span> 弹出 Meta 嵌入式注册窗。</p>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;margin:14px 0">
+          <label style="margin:0;min-width:220px">授权模式
+            <select id="signupMode">
+              <option value="api">WhatsApp Business API（云 API）</option>
+              <option value="app">WhatsApp Business App 共存</option>
+            </select>
+          </label>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="primary-btn" id="launchEmbedded" type="button">唤醒嵌入式授权窗口</button>
+          <a class="ghost-btn" id="openJoinmc" href="https://joinmc.cn/platform" target="_blank" rel="noopener">在 JoinMC 后台授权</a>
+        </div>
+        <p class="muted" style="margin-top:12px" id="embeddedHint">SDK 加载中…</p>
+        <pre id="embeddedLog" class="mono muted" style="margin-top:12px;white-space:pre-wrap;max-height:220px;overflow:auto;background:rgba(0,0,0,.18);padding:12px;border-radius:12px;border:1px solid var(--line)">等待操作…</pre>
+      </section>
+
+      <section class="panel" id="callbackPanel" style="margin-top:16px">
         <h2>Webhook 回调地址</h2>
-        <p class="muted">把下面地址填到 JoinMC API 密钥的「Webhook 回调地址」字段，用于接收上行消息与送达状态。</p>
+        <p class="muted">填到 JoinMC「社交账号 → API 设置 → Webhook 回调地址」。</p>
         <p class="mono" id="callbackUrl">部署中…</p>
-        <p class="muted" style="margin-top:8px">Verify Token（如需）：<span class="mono" id="verifyToken">-</span></p>
+        <p class="muted" style="margin-top:8px">Verify Token：<span class="mono" id="verifyToken">-</span></p>
         <div style="display:flex;gap:10px;margin-top:12px;flex-wrap:wrap">
           <button class="primary-btn" id="copyCb" type="button">复制回调地址</button>
           <a class="ghost-btn" href="/inbox.html">去信息跟进</a>
@@ -86,11 +105,175 @@
   <script src="/app.js"></script>
   <script>
     let me = null;
+    let fbReady = false;
+    const embeddedState = { waba_id: '', phone_number_id: '', event: '', raw: null };
+
+    function logEmbedded(msg, obj) {
+      const el = document.getElementById('embeddedLog');
+      const line = typeof obj === 'undefined' ? msg : `${msg}\n${JSON.stringify(obj, null, 2)}`;
+      el.textContent = `${new Date().toLocaleTimeString()}  ${line}\n\n` + el.textContent;
+    }
+
+    function loadFacebookSdk(appId) {
+      return new Promise((resolve, reject) => {
+        if (window.FB) {
+          fbReady = true;
+          resolve(window.FB);
+          return;
+        }
+        window.fbAsyncInit = function () {
+          window.FB.init({
+            appId,
+            cookie: true,
+            xfbml: true,
+            autoLogAppEvents: true,
+            version: 'v25.0',
+          });
+          fbReady = true;
+          resolve(window.FB);
+        };
+        const script = document.createElement('script');
+        script.id = 'facebook-jssdk';
+        script.src = 'https://connect.facebook.net/zh_CN/sdk.js';
+        script.onerror = () => reject(new Error('Facebook SDK 加载失败'));
+        document.head.appendChild(script);
+        setTimeout(() => {
+          if (!fbReady) reject(new Error('Facebook SDK 初始化超时'));
+        }, 12000);
+      });
+    }
+
+    function apiSignupOptions(configId) {
+      return {
+        config_id: configId,
+        response_type: 'code',
+        override_default_response_type: true,
+        extras: {
+          setup: {},
+          version: 'v4',
+          sessionInfoVersion: '3',
+          features: [{ name: 'will_be_partner_certified' }],
+        },
+      };
+    }
+
+    function appSignupOptions(configId) {
+      return {
+        config_id: configId,
+        response_type: 'code',
+        override_default_response_type: true,
+        extras: {
+          setup: {},
+          featureType: 'whatsapp_business_app_onboarding',
+          version: 'v4',
+          sessionInfoVersion: '3',
+          features: [],
+        },
+      };
+    }
+
+    function onFacebookMessage(event) {
+      if (!String(event.origin || '').endsWith('facebook.com')) return;
+      let data = event.data;
+      try { data = typeof data === 'string' ? JSON.parse(data) : data; } catch { return; }
+      if (!data || data.type !== 'WA_EMBEDDED_SIGNUP') return;
+      logEmbedded('收到 WA_EMBEDDED_SIGNUP', data);
+      if (data.event === 'ERROR' || data.event === 'CANCEL') {
+        JM.toast(data.event === 'CANCEL' ? '用户取消授权' : '嵌入式授权出错', true);
+        return;
+      }
+      const info = data.data || {};
+      if (info.waba_id) embeddedState.waba_id = info.waba_id;
+      if (info.phone_number_id) embeddedState.phone_number_id = info.phone_number_id;
+      embeddedState.event = data.event || '';
+      embeddedState.raw = data;
+    }
+
+    function waitEmbeddedData(timeoutMs = 8000) {
+      return new Promise((resolve, reject) => {
+        const start = Date.now();
+        const timer = setInterval(() => {
+          if (embeddedState.waba_id && embeddedState.phone_number_id) {
+            clearInterval(timer);
+            resolve({ ...embeddedState });
+            return;
+          }
+          if (Date.now() - start >= timeoutMs) {
+            clearInterval(timer);
+            reject(new Error('等待嵌入式注册数据超时（未收到 waba_id / phone_number_id）'));
+          }
+        }, 100);
+      });
+    }
+
+    async function launchEmbedded() {
+      if (!me?.embedded?.facebookAppId) {
+        JM.toast('嵌入式配置缺失', true);
+        return;
+      }
+      const mode = document.getElementById('signupMode').value;
+      const btn = document.getElementById('launchEmbedded');
+      btn.disabled = true;
+      try {
+        await loadFacebookSdk(me.embedded.facebookAppId);
+        embeddedState.waba_id = '';
+        embeddedState.phone_number_id = '';
+        embeddedState.event = '';
+        embeddedState.raw = null;
+
+        const options = mode === 'app'
+          ? appSignupOptions(me.embedded.configIdApp)
+          : apiSignupOptions(me.embedded.configIdApi);
+
+        logEmbedded('即将 FB.login', { mode, options, origin: location.origin });
+        JM.toast('正在唤醒 Meta 嵌入式窗口…');
+
+        window.FB.login(async (response) => {
+          logEmbedded('FB.login 回调', response);
+          if (!response?.authResponse?.code) {
+            JM.toast('未拿到授权 code（可能域名未加入 Meta 白名单，或用户取消）', true);
+            btn.disabled = false;
+            return;
+          }
+          try {
+            const embedded = await waitEmbeddedData();
+            const payload = {
+              mode,
+              waba_id: embedded.waba_id,
+              phone_number_id: embedded.phone_number_id,
+              code: response.authResponse.code,
+              event: embedded.event,
+              raw: { fb: response, embedded: embedded.raw },
+            };
+            logEmbedded('授权成功，准备保存', payload);
+            const saved = await JM.api('/api/embedded/result', {
+              method: 'POST',
+              body: JSON.stringify(payload),
+            });
+            JM.toast('嵌入式授权数据已接收');
+            logEmbedded('服务端已记录', saved);
+            document.getElementById('wabaInput').value = payload.waba_id || '';
+            document.getElementById('phoneIdInput').value = payload.phone_number_id || '';
+            document.getElementById('pinPhoneId').value = payload.phone_number_id || '';
+            await loadAccounts().catch(() => {});
+          } catch (ex) {
+            JM.toast(ex.message, true);
+            logEmbedded('后续处理失败', { error: ex.message });
+          } finally {
+            btn.disabled = false;
+          }
+        }, options);
+      } catch (ex) {
+        JM.toast(ex.message, true);
+        logEmbedded('启动失败', { error: ex.message });
+        btn.disabled = false;
+      }
+    }
 
     function renderAccounts(accounts) {
       const root = document.getElementById('accountList');
       if (!accounts.length) {
-        root.innerHTML = '<div class="muted">暂无 WABA，请先在 JoinMC 完成账户授权。</div>';
+        root.innerHTML = '<div class="muted">暂无 WABA，请先完成嵌入式授权或在 JoinMC 后台绑定。</div>';
         return;
       }
       root.innerHTML = accounts.map(({ waba, phones }) => `
@@ -152,6 +335,17 @@
       if (!me) return;
       document.getElementById('logoutBtn').onclick = () => JM.logout();
       updateCallback();
+      window.addEventListener('message', onFacebookMessage);
+
+      const hint = document.getElementById('embeddedHint');
+      try {
+        await loadFacebookSdk(me.embedded.facebookAppId);
+        hint.innerHTML = `SDK 已就绪。AppId=<span class="mono">${me.embedded.facebookAppId}</span> · API Config=<span class="mono">${me.embedded.configIdApi}</span>。若弹窗被拦，请允许本站弹窗；若提示域名无效，需把 <span class="mono">${location.hostname}</span> 加入 JoinMC Meta 应用白名单，或改用「在 JoinMC 后台授权」。`;
+      } catch (ex) {
+        hint.textContent = ex.message;
+      }
+
+      document.getElementById('launchEmbedded').onclick = launchEmbedded;
       document.getElementById('refreshAccounts').onclick = () => loadAccounts().catch(e => JM.toast(e.message, true));
       await loadAccounts().catch(e => {
         document.getElementById('accountList').innerHTML = `<div class="err">${e.message}</div>`;
