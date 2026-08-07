@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>JoinMC 登录中心</title>
+  <title>登录 · JoinMC Portal</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <div class="login-wrap">
-    <div class="login-panel">
-      <div class="brand">JoinMC <span>Portal</span></div>
-      <p class="lead">登录中心。进入后可自助授权 WhatsApp 账户，并在信息跟进台收发消息。</p>
+  <div class="login-page">
+    <div class="login-card">
+      <div class="brand">JoinMC</div>
+      <p class="lead">登录中心。进入后可进行账户授权与消息跟进。</p>
       <form id="loginForm">
         <label>用户名
           <input name="username" autocomplete="username" value="admin" required />
@@ -21,7 +21,7 @@
         <label>密码
           <input name="password" type="password" autocomplete="current-password" value="admin123" required />
         </label>
-        <button class="primary-btn" style="width:100%;margin-top:8px" type="submit">进入工作台</button>
+        <button class="primary-btn" style="width:100%;margin-top:4px" type="submit">登录</button>
         <p id="loginError" class="err" style="min-height:1.2em;margin:12px 0 0"></p>
       </form>
     </div>
@@ -29,12 +29,8 @@
   <script src="/app.js"></script>
   <script>
     (async () => {
-      try {
-        await JM.api('/api/me');
-        location.href = '/inbox.html';
-      } catch {}
+      try { await JM.api('/api/me'); location.href = '/inbox.html'; } catch {}
     })();
-
     document.getElementById('loginForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);

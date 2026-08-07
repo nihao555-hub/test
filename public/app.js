@@ -25,7 +25,7 @@ function toast(message, isError = false) {
     document.body.appendChild(el);
   }
   el.textContent = message;
-  el.style.borderColor = isError ? "rgba(239,125,106,.5)" : "rgba(127,214,165,.4)";
+  el.classList.toggle("err", !!isError);
   el.classList.add("show");
   clearTimeout(toast._t);
   toast._t = setTimeout(() => el.classList.remove("show"), 2800);
@@ -46,10 +46,20 @@ async function logout() {
 }
 
 function setActiveNav() {
-  const page = location.pathname.split("/").pop();
-  document.querySelectorAll(".nav a").forEach((a) => {
-    a.classList.toggle("active", a.getAttribute("href") === `/${page}`);
+  const page = location.pathname.split("/").pop() || "inbox.html";
+  document.querySelectorAll(".side-nav a[data-nav]").forEach((a) => {
+    a.classList.toggle("active", a.getAttribute("href") === `/${page}` || a.dataset.nav === page);
   });
 }
 
-window.JM = { api, $, toast, ensureLogin, logout, setActiveNav };
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  })[c]);
+}
+
+window.JM = { api, $, toast, ensureLogin, logout, setActiveNav, escapeHtml };
